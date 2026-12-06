@@ -1,0 +1,6 @@
+{
+  "name": "Gymverse",
+  "description": "Multi-tenant gym management SaaS platform with member pass, Razorpay sandbox checkout, QR check-in, Gemini AI coach, Google Maps grounding, and multi-role studio dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

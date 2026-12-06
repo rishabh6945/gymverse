@@ -1,0 +1,699 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'ry6615258@gmail.com';
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return isValidString(data.userId, 1, 128) &&
+        isValidString(data.displayName, 1, 120) &&
+        (!('email' in data) || isValidString(data.email, 0, 200)) &&
+        (!('activeTenantId' in data) || isValidString(data.activeTenantId, 0, 128)) &&
+        (!('activeBranchId' in data) || isValidString(data.activeBranchId, 0, 128)) &&
+        data.activeRole in ['CUSTOMER', 'TRAINER', 'BRANCH_MANAGER', 'GYM_OWNER', 'SUPER_ADMIN'] &&
+        data.darkThemeEnabled is bool &&
+        (!('dailyWaterGoalMl' in data) || (data.dailyWaterGoalMl is int && data.dailyWaterGoalMl >= 500 && data.dailyWaterGoalMl <= 10000)) &&
+        (!('dailyCalorieGoal' in data) || (data.dailyCalorieGoal is int && data.dailyCalorieGoal >= 800 && data.dailyCalorieGoal <= 8000)) &&
+        (!('dailyProteinGoalG' in data) || (data.dailyProteinGoalG is int && data.dailyProteinGoalG >= 20 && data.dailyProteinGoalG <= 500));
+    }
+
+    function isValidTenant(data) {
+      return isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.name, 2, 120) &&
+        (!('tagline' in data) || isValidString(data.tagline, 0, 200)) &&
+        isValidString(data.city, 2, 100) &&
+        isValidString(data.timezone, 3, 64) &&
+        isValidString(data.currency, 1, 10) &&
+        (!('gstin' in data) || isValidString(data.gstin, 0, 32)) &&
+        data.saasPlanTier in ['STARTER', 'GROWTH', 'ENTERPRISE'] &&
+        data.status in ['ACTIVE', 'TRIAL', 'SUSPENDED', 'EXPIRED'] &&
+        data.branchLimit is int && data.branchLimit >= 1 && data.branchLimit <= 500 &&
+        data.memberLimit is int && data.memberLimit >= 10 && data.memberLimit <= 1000000 &&
+        (!('monthlyRevenueInr' in data) || (data.monthlyRevenueInr is int && data.monthlyRevenueInr >= 0)) &&
+        (!('activeMemberCount' in data) || (data.activeMemberCount is int && data.activeMemberCount >= 0));
+    }
+
+    function isValidGymBranch(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.name, 2, 120) &&
+        isValidString(data.address, 2, 250) &&
+        isValidString(data.city, 2, 100) &&
+        isValidString(data.openingHours, 2, 100) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 10000 &&
+        (!('activeCheckIns' in data) || (data.activeCheckIns is int && data.activeCheckIns >= 0)) &&
+        (!('managerName' in data) || isValidString(data.managerName, 0, 120)) &&
+        (!('latitude' in data) || data.latitude is number) &&
+        (!('longitude' in data) || data.longitude is number);
+    }
+
+    function isValidMembershipPlan(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.name, 2, 120) &&
+        data.tier in ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL', 'VIP', 'STUDENT', 'CORPORATE'] &&
+        (!('description' in data) || isValidString(data.description, 0, 500)) &&
+        data.priceInr is int && data.priceInr >= 0 && data.priceInr <= 1000000 &&
+        data.gstPercent is int && data.gstPercent >= 0 && data.gstPercent <= 28 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        (!('freezeDaysAllowed' in data) || (data.freezeDaysAllowed is int && data.freezeDaysAllowed >= 0 && data.freezeDaysAllowed <= 365)) &&
+        data.multiBranchAccess is bool &&
+        (!('ptSessionsIncluded' in data) || (data.ptSessionsIncluded is int && data.ptSessionsIncluded >= 0 && data.ptSessionsIncluded <= 500)) &&
+        (!('guestPasses' in data) || (data.guestPasses is int && data.guestPasses >= 0 && data.guestPasses <= 100));
+    }
+
+    function isValidGymSession(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.branchId, 1, 128) &&
+        (!('branchName' in data) || isValidString(data.branchName, 0, 120)) &&
+        isValidString(data.title, 2, 120) &&
+        data.category in ['PERSONAL_TRAINING', 'YOGA', 'HIIT', 'CROSSFIT', 'ZUMBA', 'STRENGTH'] &&
+        isValidString(data.trainerName, 2, 120) &&
+        (!('trainerSpecialty' in data) || isValidString(data.trainerSpecialty, 0, 160)) &&
+        isValidString(data.scheduleLabel, 2, 120) &&
+        isValidString(data.slotKey, 2, 120) &&
+        data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 240 &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 500 &&
+        data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= data.capacity &&
+        data.priceInr is int && data.priceInr >= 0 && data.priceInr <= 100000;
+    }
+
+    function isValidTenantStaff(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.fullName, 2, 120) &&
+        data.roleTitle in ['BRANCH_MANAGER', 'RECEPTIONIST', 'TRAINER', 'NUTRITIONIST', 'ACCOUNTANT'] &&
+        isValidString(data.branchId, 1, 128) &&
+        (!('branchName' in data) || isValidString(data.branchName, 0, 120)) &&
+        (!('specialty' in data) || isValidString(data.specialty, 0, 160)) &&
+        data.active is bool;
+    }
+
+    function isValidTenantMemberRecord(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        isValidString(data.fullName, 2, 120) &&
+        (!('phoneMasked' in data) || isValidString(data.phoneMasked, 0, 32)) &&
+        isValidString(data.branchId, 1, 128) &&
+        (!('branchName' in data) || isValidString(data.branchName, 0, 120)) &&
+        isValidString(data.planName, 1, 120) &&
+        data.status in ['ACTIVE', 'EXPIRING', 'FROZEN', 'EXPIRED'] &&
+        data.totalPaidInr is int && data.totalPaidInr >= 0;
+    }
+
+    function isValidAuditLog(data, tenantId) {
+      return data.tenantId == tenantId &&
+        isValidString(data.ownerUid, 1, 128) &&
+        data.actorUid == request.auth.uid &&
+        isValidString(data.actorRole, 2, 40) &&
+        isValidString(data.action, 2, 80) &&
+        isValidString(data.summary, 2, 300);
+    }
+
+    function isValidUserMembership(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.tenantId, 1, 128) &&
+        isValidString(data.tenantName, 1, 120) &&
+        isValidString(data.planId, 1, 128) &&
+        isValidString(data.planName, 1, 120) &&
+        (!('tier' in data) || isValidString(data.tier, 1, 40)) &&
+        isValidString(data.homeBranchId, 1, 128) &&
+        (!('homeBranchName' in data) || isValidString(data.homeBranchName, 0, 120)) &&
+        data.multiBranchAccess is bool &&
+        data.status in ['ACTIVE', 'FROZEN', 'CANCELLED', 'EXPIRED'] &&
+        data.pricePaidInr is int && data.pricePaidInr >= 0 &&
+        (!('freezeDaysRemaining' in data) || (data.freezeDaysRemaining is int && data.freezeDaysRemaining >= 0 && data.freezeDaysRemaining <= 365)) &&
+        data.startEpochMillis is int &&
+        data.endEpochMillis is int && data.endEpochMillis >= data.startEpochMillis;
+    }
+
+    function isValidPaymentRecord(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.tenantId, 1, 128) &&
+        (!('tenantName' in data) || isValidString(data.tenantName, 0, 120)) &&
+        isValidString(data.razorpayOrderId, 3, 120) &&
+        (!('razorpayPaymentId' in data) || isValidString(data.razorpayPaymentId, 0, 120)) &&
+        isValidString(data.purpose, 2, 160) &&
+        isValidString(data.method, 2, 60) &&
+        data.baseAmountInr is int && data.baseAmountInr >= 0 &&
+        data.discountInr is int && data.discountInr >= 0 &&
+        data.gstInr is int && data.gstInr >= 0 &&
+        data.totalAmountInr is int && data.totalAmountInr >= 0 &&
+        (!('couponCode' in data) || isValidString(data.couponCode, 0, 40)) &&
+        data.status in ['VERIFIED', 'FAILED', 'REFUNDED', 'PENDING'] &&
+        isValidString(data.invoiceNumber, 3, 80);
+    }
+
+    function isValidAttendanceRecord(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.tenantId, 1, 128) &&
+        isValidString(data.branchId, 1, 128) &&
+        isValidString(data.branchName, 1, 120) &&
+        isValidString(data.tokenNonce, 4, 128) &&
+        data.windowEpoch is int && data.windowEpoch > 0 &&
+        data.method in ['QR_PASS', 'MANUAL_RECEPTION'] &&
+        data.status in ['CHECKED_IN', 'CHECKED_OUT', 'REJECTED'] &&
+        data.checkedInEpochMillis is int && data.checkedInEpochMillis > 0 &&
+        (!('checkedOutEpochMillis' in data) || (data.checkedOutEpochMillis is int && data.checkedOutEpochMillis >= data.checkedInEpochMillis));
+    }
+
+    function isValidBookingRecord(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.tenantId, 1, 128) &&
+        isValidString(data.branchId, 1, 128) &&
+        (!('branchName' in data) || isValidString(data.branchName, 0, 120)) &&
+        isValidString(data.sessionId, 1, 128) &&
+        isValidString(data.sessionTitle, 2, 120) &&
+        isValidString(data.trainerName, 2, 120) &&
+        isValidString(data.category, 2, 60) &&
+        isValidString(data.scheduleLabel, 2, 120) &&
+        isValidString(data.slotKey, 2, 120) &&
+        data.status in ['CONFIRMED', 'WAITLISTED', 'CANCELLED'] &&
+        data.priceInr is int && data.priceInr >= 0;
+    }
+
+    function isValidFitnessLog(data, userId) {
+      return data.userId == userId &&
+        data.logType in ['WORKOUT', 'NUTRITION', 'METRIC'] &&
+        isValidString(data.title, 1, 140) &&
+        (!('sets' in data) || (data.sets is int && data.sets >= 0 && data.sets <= 100)) &&
+        (!('reps' in data) || (data.reps is int && data.reps >= 0 && data.reps <= 500)) &&
+        (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000)) &&
+        (!('calories' in data) || (data.calories is int && data.calories >= 0 && data.calories <= 15000)) &&
+        (!('proteinG' in data) || (data.proteinG is int && data.proteinG >= 0 && data.proteinG <= 1000)) &&
+        (!('carbsG' in data) || (data.carbsG is int && data.carbsG >= 0 && data.carbsG <= 2000)) &&
+        (!('fatG' in data) || (data.fatG is int && data.fatG >= 0 && data.fatG <= 1000)) &&
+        (!('waterMl' in data) || (data.waterMl is int && data.waterMl >= 0 && data.waterMl <= 15000)) &&
+        (!('notes' in data) || isValidString(data.notes, 0, 500));
+    }
+
+    function isValidSupportTicket(data, userId) {
+      return data.userId == userId &&
+        isValidString(data.tenantId, 1, 128) &&
+        data.category in ['SUPPORT', 'REVIEW', 'ANNOUNCEMENT'] &&
+        isValidString(data.title, 2, 140) &&
+        isValidString(data.message, 2, 1000) &&
+        (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 5)) &&
+        data.status in ['OPEN', 'RESOLVED'];
+    }
+
+    // --- User-Scoped Collections ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'activeRole', 'darkThemeEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'activeTenantId', 'activeBranchId',
+          'activeRole', 'darkThemeEnabled', 'dailyWaterGoalMl', 'dailyCalorieGoal',
+          'dailyProteinGoalG', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserProfile(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'activeTenantId', 'activeBranchId',
+          'activeRole', 'darkThemeEnabled', 'dailyWaterGoalMl', 'dailyCalorieGoal',
+          'dailyProteinGoalG', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /memberships/{membershipId} {
+        allow get: if isValidId(membershipId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(membershipId) && isOwner(userId) &&
+          incoming().keys().hasAll([
+            'userId', 'tenantId', 'tenantName', 'planId', 'planName',
+            'homeBranchId', 'multiBranchAccess', 'status', 'pricePaidInr',
+            'startEpochMillis', 'endEpochMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'tenantId', 'tenantName', 'planId', 'planName', 'tier',
+            'homeBranchId', 'homeBranchName', 'multiBranchAccess', 'status',
+            'pricePaidInr', 'freezeDaysRemaining', 'startEpochMillis',
+            'endEpochMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidUserMembership(incoming(), userId);
+
+        allow update: if isValidId(membershipId) && isOwner(userId) &&
+          existing().status != 'CANCELLED' &&
+          incoming().userId == existing().userId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidUserMembership(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'planId', 'planName', 'tier', 'homeBranchId', 'homeBranchName',
+            'multiBranchAccess', 'status', 'pricePaidInr', 'freezeDaysRemaining',
+            'endEpochMillis', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(paymentId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(paymentId) && isOwner(userId) &&
+          incoming().keys().hasAll([
+            'userId', 'tenantId', 'razorpayOrderId', 'purpose', 'method',
+            'baseAmountInr', 'discountInr', 'gstInr', 'totalAmountInr',
+            'status', 'invoiceNumber', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'tenantId', 'tenantName', 'razorpayOrderId', 'razorpayPaymentId',
+            'purpose', 'method', 'baseAmountInr', 'discountInr', 'gstInr',
+            'totalAmountInr', 'couponCode', 'status', 'invoiceNumber',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidPaymentRecord(incoming(), userId);
+
+        // Immutable amounts & terminal REFUNDED lock
+        allow update: if isValidId(paymentId) && isOwner(userId) &&
+          existing().status != 'REFUNDED' &&
+          incoming().userId == existing().userId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().razorpayOrderId == existing().razorpayOrderId &&
+          incoming().totalAmountInr == existing().totalAmountInr &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidPaymentRecord(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'razorpayPaymentId', 'status', 'updatedAt'
+          ]);
+
+        // Financial history is immutable (no deletion)
+        allow delete: if false;
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(attendanceId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(attendanceId) && isOwner(userId) &&
+          incoming().keys().hasAll([
+            'userId', 'tenantId', 'branchId', 'branchName', 'tokenNonce',
+            'windowEpoch', 'method', 'status', 'checkedInEpochMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'tenantId', 'branchId', 'branchName', 'tokenNonce',
+            'windowEpoch', 'method', 'status', 'checkedInEpochMillis',
+            'checkedOutEpochMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidAttendanceRecord(incoming(), userId);
+
+        allow update: if isValidId(attendanceId) && isOwner(userId) &&
+          existing().status == 'CHECKED_IN' &&
+          incoming().userId == existing().userId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().tokenNonce == existing().tokenNonce &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidAttendanceRecord(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'checkedOutEpochMillis', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /bookings/{bookingId} {
+        allow get: if isValidId(bookingId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(bookingId) && isOwner(userId) &&
+          incoming().keys().hasAll([
+            'userId', 'tenantId', 'branchId', 'sessionId', 'sessionTitle',
+            'trainerName', 'category', 'scheduleLabel', 'slotKey', 'status',
+            'priceInr', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'tenantId', 'branchId', 'branchName', 'sessionId',
+            'sessionTitle', 'trainerName', 'category', 'scheduleLabel', 'slotKey',
+            'status', 'priceInr', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidBookingRecord(incoming(), userId);
+
+        allow update: if isValidId(bookingId) && isOwner(userId) &&
+          existing().status != 'CANCELLED' &&
+          incoming().userId == existing().userId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidBookingRecord(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'scheduleLabel', 'slotKey', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(bookingId) && isOwner(userId);
+      }
+
+      match /fitnessLogs/{logId} {
+        allow get: if isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(logId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'logType', 'title', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'userId', 'logType', 'title', 'sets', 'reps', 'weightKg',
+            'calories', 'proteinG', 'carbsG', 'fatG', 'waterMl', 'notes',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidFitnessLog(incoming(), userId);
+
+        allow update: if isValidId(logId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidFitnessLog(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'sets', 'reps', 'weightKg', 'calories', 'proteinG',
+            'carbsG', 'fatG', 'waterMl', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(logId) && isOwner(userId);
+      }
+
+      match /supportTickets/{ticketId} {
+        allow get: if isValidId(ticketId) && isOwner(userId);
+        allow list: if isOwner(userId);
+
+        allow create: if isValidId(ticketId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'tenantId', 'category', 'title', 'message', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'tenantId', 'category', 'title', 'message', 'rating', 'status', 'createdAt', 'updatedAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidSupportTicket(incoming(), userId);
+
+        allow update: if isValidId(ticketId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidSupportTicket(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'message', 'updatedAt']);
+
+        allow delete: if isValidId(ticketId) && isOwner(userId);
+      }
+    }
+
+    // --- Multi-Tenant Gym Business Collections ---
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+      allow create: if isValidId(tenantId) && isSignedIn() &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerUid', 'name', 'city', 'timezone', 'currency',
+          'saasPlanTier', 'status', 'branchLimit', 'memberLimit',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerUid', 'name', 'tagline', 'city', 'timezone', 'currency', 'gstin',
+          'saasPlanTier', 'status', 'branchLimit', 'memberLimit',
+          'monthlyRevenueInr', 'activeMemberCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidTenant(incoming());
+
+      allow update: if isValidId(tenantId) && isSignedIn() &&
+        (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidTenant(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'city', 'timezone', 'gstin',
+          'saasPlanTier', 'status', 'branchLimit', 'memberLimit',
+          'monthlyRevenueInr', 'activeMemberCount', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(tenantId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+      function isTenantOwner() {
+        return isSignedIn() && (
+          get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid ||
+          isSuperAdmin()
+        );
+      }
+
+      match /branches/{branchId} {
+        allow get: if isValidId(tenantId) && isValidId(branchId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(branchId) && isSignedIn() &&
+          incoming().ownerUid == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().keys().hasAll([
+            'tenantId', 'ownerUid', 'name', 'address', 'city',
+            'openingHours', 'capacity', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'tenantId', 'ownerUid', 'name', 'address', 'city',
+            'openingHours', 'capacity', 'activeCheckIns', 'managerName',
+            'latitude', 'longitude', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidGymBranch(incoming(), tenantId) &&
+          isTenantOwner();
+
+        allow update: if isValidId(tenantId) && isValidId(branchId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidGymBranch(incoming(), tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'address', 'city', 'openingHours', 'capacity',
+            'activeCheckIns', 'managerName', 'latitude', 'longitude', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) && isValidId(branchId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      }
+
+      match /plans/{planId} {
+        allow get: if isValidId(tenantId) && isValidId(planId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(planId) && isSignedIn() &&
+          incoming().ownerUid == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().keys().hasAll([
+            'tenantId', 'ownerUid', 'name', 'tier', 'priceInr',
+            'gstPercent', 'durationDays', 'multiBranchAccess', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'tenantId', 'ownerUid', 'name', 'tier', 'description', 'priceInr',
+            'gstPercent', 'durationDays', 'freezeDaysAllowed', 'multiBranchAccess',
+            'ptSessionsIncluded', 'guestPasses', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidMembershipPlan(incoming(), tenantId) &&
+          isTenantOwner();
+
+        allow update: if isValidId(tenantId) && isValidId(planId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidMembershipPlan(incoming(), tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'tier', 'description', 'priceInr', 'gstPercent',
+            'durationDays', 'freezeDaysAllowed', 'multiBranchAccess',
+            'ptSessionsIncluded', 'guestPasses', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) && isValidId(planId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      }
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(tenantId) && isValidId(sessionId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(sessionId) && isSignedIn() &&
+          incoming().ownerUid == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().keys().hasAll([
+            'tenantId', 'ownerUid', 'branchId', 'title', 'category',
+            'trainerName', 'scheduleLabel', 'slotKey', 'durationMinutes',
+            'capacity', 'bookedCount', 'priceInr', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'tenantId', 'ownerUid', 'branchId', 'branchName', 'title', 'category',
+            'trainerName', 'trainerSpecialty', 'scheduleLabel', 'slotKey',
+            'durationMinutes', 'capacity', 'bookedCount', 'priceInr',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidGymSession(incoming(), tenantId) &&
+          isTenantOwner();
+
+        allow update: if isValidId(tenantId) && isValidId(sessionId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidGymSession(incoming(), tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'scheduleLabel', 'slotKey', 'capacity', 'bookedCount',
+            'priceInr', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) && isValidId(sessionId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      }
+
+      match /staff/{staffId} {
+        allow get: if isValidId(tenantId) && isValidId(staffId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(staffId) && isSignedIn() &&
+          incoming().ownerUid == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().keys().hasAll([
+            'tenantId', 'ownerUid', 'fullName', 'roleTitle', 'branchId',
+            'active', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'tenantId', 'ownerUid', 'fullName', 'roleTitle', 'branchId',
+            'branchName', 'specialty', 'active', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTenantStaff(incoming(), tenantId) &&
+          isTenantOwner();
+
+        allow update: if isValidId(tenantId) && isValidId(staffId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidTenantStaff(incoming(), tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'roleTitle', 'branchId', 'branchName', 'specialty', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) && isValidId(staffId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      }
+
+      match /members/{memberId} {
+        allow get: if isValidId(tenantId) && isValidId(memberId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(memberId) && isSignedIn() &&
+          incoming().ownerUid == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().keys().hasAll([
+            'tenantId', 'ownerUid', 'fullName', 'branchId', 'planName',
+            'status', 'totalPaidInr', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'tenantId', 'ownerUid', 'fullName', 'phoneMasked', 'branchId',
+            'branchName', 'planName', 'status', 'totalPaidInr',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTenantMemberRecord(incoming(), tenantId) &&
+          isTenantOwner();
+
+        allow update: if isValidId(tenantId) && isValidId(memberId) && isSignedIn() &&
+          (existing().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidTenantMemberRecord(incoming(), tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phoneMasked', 'branchId', 'branchName',
+            'planName', 'status', 'totalPaidInr', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(tenantId) && isValidId(memberId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(tenantId) && isValidId(logId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+        allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isSuperAdmin());
+
+        allow create: if isValidId(tenantId) && isValidId(logId) && isSignedIn() &&
+          (incoming().ownerUid == request.auth.uid || isSuperAdmin()) &&
+          isValidTimestamp(incoming().createdAt) &&
+          incoming().keys().hasAll(['tenantId', 'ownerUid', 'actorUid', 'actorRole', 'action', 'summary', 'createdAt']) &&
+          incoming().keys().hasOnly(['tenantId', 'ownerUid', 'actorUid', 'actorRole', 'action', 'summary', 'createdAt']) &&
+          isValidAuditLog(incoming(), tenantId) &&
+          isTenantOwner();
+
+        // Audit logs are strictly append-only and immutable
+        allow update, delete: if false;
+      }
+    }
+  }
+}

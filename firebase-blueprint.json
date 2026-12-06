@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user workspace profile and active role/tenant selection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "activeTenantId": { "type": "string" },
+        "activeBranchId": { "type": "string" },
+        "activeRole": {
+          "type": "string",
+          "enum": ["CUSTOMER", "TRAINER", "BRANCH_MANAGER", "GYM_OWNER", "SUPER_ADMIN"]
+        },
+        "darkThemeEnabled": { "type": "boolean" },
+        "dailyWaterGoalMl": { "type": "integer" },
+        "dailyCalorieGoal": { "type": "integer" },
+        "dailyProteinGoalG": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "activeRole", "darkThemeEnabled", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Independent gym business tenant with multi-branch config, branding, and SaaS tier.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "city": { "type": "string" },
+        "timezone": { "type": "string" },
+        "currency": { "type": "string" },
+        "gstin": { "type": "string" },
+        "saasPlanTier": { "type": "string", "enum": ["STARTER", "GROWTH", "ENTERPRISE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "TRIAL", "SUSPENDED", "EXPIRED"] },
+        "branchLimit": { "type": "integer" },
+        "memberLimit": { "type": "integer" },
+        "monthlyRevenueInr": { "type": "integer" },
+        "activeMemberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "city", "timezone", "currency", "saasPlanTier", "status", "branchLimit", "memberLimit", "createdAt", "updatedAt"]
+    },
+    "GymBranch": {
+      "title": "GymBranch",
+      "description": "Physical branch belonging to a gym tenant.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "openingHours": { "type": "string" },
+        "capacity": { "type": "integer" },
+        "activeCheckIns": { "type": "integer" },
+        "managerName": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "name", "address", "city", "openingHours", "capacity", "createdAt", "updatedAt"]
+    },
+    "MembershipPlan": {
+      "title": "MembershipPlan",
+      "description": "Tenant-configured gym membership tier in INR.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "tier": { "type": "string", "enum": ["MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUAL", "VIP", "STUDENT", "CORPORATE"] },
+        "description": { "type": "string" },
+        "priceInr": { "type": "integer" },
+        "gstPercent": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "freezeDaysAllowed": { "type": "integer" },
+        "multiBranchAccess": { "type": "boolean" },
+        "ptSessionsIncluded": { "type": "integer" },
+        "guestPasses": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "name", "tier", "priceInr", "gstPercent", "durationDays", "multiBranchAccess", "createdAt", "updatedAt"]
+    },
+    "GymSession": {
+      "title": "GymSession",
+      "description": "Personal training or group class session offered by a branch.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["PERSONAL_TRAINING", "YOGA", "HIIT", "CROSSFIT", "ZUMBA", "STRENGTH"] },
+        "trainerName": { "type": "string" },
+        "trainerSpecialty": { "type": "string" },
+        "scheduleLabel": { "type": "string" },
+        "slotKey": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "capacity": { "type": "integer" },
+        "bookedCount": { "type": "integer" },
+        "priceInr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "branchId", "title", "category", "trainerName", "scheduleLabel", "slotKey", "durationMinutes", "capacity", "bookedCount", "priceInr", "createdAt", "updatedAt"]
+    },
+    "TenantStaff": {
+      "title": "TenantStaff",
+      "description": "Staff and trainer assignments for a gym tenant.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "roleTitle": { "type": "string", "enum": ["BRANCH_MANAGER", "RECEPTIONIST", "TRAINER", "NUTRITIONIST", "ACCOUNTANT"] },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "specialty": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "fullName", "roleTitle", "branchId", "active", "createdAt", "updatedAt"]
+    },
+    "TenantMemberRecord": {
+      "title": "TenantMemberRecord",
+      "description": "Gym CRM customer record scoped to a tenant.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phoneMasked": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "planName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRING", "FROZEN", "EXPIRED"] },
+        "totalPaidInr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "fullName", "branchId", "planName", "status", "totalPaidInr", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and security audit log entry.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tenantId", "ownerUid", "actorUid", "actorRole", "action", "summary", "createdAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Authenticated customer membership bound to a tenant and allowed branches.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "tenantName": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "tier": { "type": "string" },
+        "homeBranchId": { "type": "string" },
+        "homeBranchName": { "type": "string" },
+        "multiBranchAccess": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "FROZEN", "CANCELLED", "EXPIRED"] },
+        "pricePaidInr": { "type": "integer" },
+        "freezeDaysRemaining": { "type": "integer" },
+        "startEpochMillis": { "type": "integer" },
+        "endEpochMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tenantId", "tenantName", "planId", "planName", "homeBranchId", "multiBranchAccess", "status", "pricePaidInr", "startEpochMillis", "endEpochMillis", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Razorpay sandbox payment and GST receipt ledger.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "tenantName": { "type": "string" },
+        "razorpayOrderId": { "type": "string" },
+        "razorpayPaymentId": { "type": "string" },
+        "purpose": { "type": "string" },
+        "method": { "type": "string" },
+        "baseAmountInr": { "type": "integer" },
+        "discountInr": { "type": "integer" },
+        "gstInr": { "type": "integer" },
+        "totalAmountInr": { "type": "integer" },
+        "couponCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["VERIFIED", "FAILED", "REFUNDED", "PENDING"] },
+        "invoiceNumber": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tenantId", "razorpayOrderId", "purpose", "method", "baseAmountInr", "discountInr", "gstInr", "totalAmountInr", "status", "invoiceNumber", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Verified rotating QR or receptionist manual check-in record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "tokenNonce": { "type": "string" },
+        "windowEpoch": { "type": "integer" },
+        "method": { "type": "string", "enum": ["QR_PASS", "MANUAL_RECEPTION"] },
+        "status": { "type": "string", "enum": ["CHECKED_IN", "CHECKED_OUT", "REJECTED"] },
+        "checkedInEpochMillis": { "type": "integer" },
+        "checkedOutEpochMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tenantId", "branchId", "branchName", "tokenNonce", "windowEpoch", "method", "status", "checkedInEpochMillis", "createdAt", "updatedAt"]
+    },
+    "BookingRecord": {
+      "title": "BookingRecord",
+      "description": "Personal training or group fitness class booking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "branchName": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionTitle": { "type": "string" },
+        "trainerName": { "type": "string" },
+        "category": { "type": "string" },
+        "scheduleLabel": { "type": "string" },
+        "slotKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["CONFIRMED", "WAITLISTED", "CANCELLED"] },
+        "priceInr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tenantId", "branchId", "sessionId", "sessionTitle", "trainerName", "category", "scheduleLabel", "slotKey", "status", "priceInr", "createdAt", "updatedAt"]
+    },
+    "FitnessLog": {
+      "title": "FitnessLog",
+      "description": "Workout session, nutrition log, or body metric entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "logType": { "type": "string", "enum": ["WORKOUT", "NUTRITION", "METRIC"] },
+        "title": { "type": "string" },
+        "sets": { "type": "integer" },
+        "reps": { "type": "integer" },
+        "weightKg": { "type": "number" },
+        "calories": { "type": "integer" },
+        "proteinG": { "type": "integer" },
+        "carbsG": { "type": "integer" },
+        "fatG": { "type": "integer" },
+        "waterMl": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "logType", "title", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer feedback, review, or support inquiry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "category": { "type": "string", "enum": ["SUPPORT", "REVIEW", "ANNOUNCEMENT"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "rating": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tenantId", "category", "title", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User workspace profile and active role settings."
+    },
+    "/users/{userId}/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "User's active, frozen, and past gym memberships."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "User's Razorpay sandbox orders and GST invoices."
+    },
+    "/users/{userId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "User's verified QR and manual check-ins."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/BookingRecord" },
+      "description": "User's PT and group fitness class bookings."
+    },
+    "/users/{userId}/fitnessLogs/{logId}": {
+      "schema": { "$ref": "#/entities/FitnessLog" },
+      "description": "User's workout sets, nutrition macros, water, and progress metrics."
+    },
+    "/users/{userId}/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User's support requests and gym reviews."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Independent gym business tenant owned by ownerUid."
+    },
+    "/tenants/{tenantId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/GymBranch" },
+      "description": "Branches inside a gym tenant."
+    },
+    "/tenants/{tenantId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/MembershipPlan" },
+      "description": "Membership plans configured for a gym tenant."
+    },
+    "/tenants/{tenantId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GymSession" },
+      "description": "Group fitness classes and trainer sessions for a gym tenant."
+    },
+    "/tenants/{tenantId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/TenantStaff" },
+      "description": "Employees and trainers assigned to branches of a gym tenant."
+    },
+    "/tenants/{tenantId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TenantMemberRecord" },
+      "description": "Tenant CRM member directory."
+    },
+    "/tenants/{tenantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable tenant administrative audit trail."
+    }
+  }
+}
